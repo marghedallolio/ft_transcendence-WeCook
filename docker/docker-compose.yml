@@ -1,0 +1,281 @@
+services:
+  #----------------------------------------------------------------------------#
+  #                              DATABASE SERVICE                              #
+  #----------------------------------------------------------------------------#
+  # PostgreSQL 16 database storage with health check probe
+  database:
+    # Build image from local Dockerfile in docker/database/
+    build:
+      context: ./database/
+    # Tag built image (uses APP_VERSION from .env or '1.0')
+    image: database:${APP_VERSION:-1.0}
+    # Fixed container name
+    container_name: database
+    # Always use locally built image
+    pull_policy: never
+    # Graceful shutdown timeout
+    stop_grace_period: 10s
+    # Tolto ports, cuz 5432:5432 pubblica il database sul mio host.
+    # Il backend lo raggiunge gia tramite db-net, so none needs it
+    # Non-secret Postgres settings only: the password is fetched from Vault
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+      VAULT_ADDR: http://vault:8200
+      VAULT_ROLE_ID: ${DATABASE_VAULT_ROLE_ID:-}
+      VAULT_SECRET_ID: ${DATABASE_VAULT_SECRET_ID:-}
+    # Persistent volume for PostgreSQL data
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    # Connect to custom bridge network
+    networks:
+      - db-net
+      - vault-net
+    depends_on:
+      vault:
+        condition: service_healthy
+    # Auto-restart on crash or reboot unless manually stopped
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                                VAULT SERVICE                               #
+  #----------------------------------------------------------------------------#
+  # HashiCorp Vault: encrypted secret storage, sealed by default. Only
+  # services on vault-net can reach it; not exposed to the host.
+  vault:
+    build:
+      context: ./vault/
+    image: vault:${APP_VERSION:-1.0}
+    container_name: vault
+    pull_policy: never
+    stop_grace_period: 10s
+    cap_add:
+      - IPC_LOCK
+    volumes:
+      - vault_data:/vault/data
+    networks:
+      - vault-net
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                           LIBRETRANSLATE SERVICE                           #
+  #----------------------------------------------------------------------------#
+  # LibreTranslate machine translation engine (offline en, it, fr)
+  libretranslate:
+    # Build image from local Dockerfile in docker/translate/
+    build:
+      context: ./translate/
+    # Tag built image (uses APP_VERSION from .env or '1.0')
+    image: libretranslate:${APP_VERSION:-1.0}
+    # Fixed container name
+    container_name: libretranslate
+    # Always use locally built image
+    pull_policy: never
+    # Graceful shutdown timeout
+    stop_grace_period: 10s
+    # Runtime configuration: models are pre-installed in image; updates disabled
+    environment:
+      - LT_HOST=0.0.0.0
+      - LT_PORT=5000
+      - LT_LOAD_ONLY=en,it,fr
+      - LT_UPDATE_MODELS=false
+    # Connect to custom bridge network
+    networks:
+      - back-net
+    # Auto-restart on crash or reboot unless manually stopped
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                                ACME SERVICE                                #
+  #----------------------------------------------------------------------------#
+  # Issues and renews the TLS certificate (self-signed in dev, Let's Encrypt
+  # in production). Runs as root (needed for cron); nginx only reads the
+  # resulting certificate from the shared volume, read-only.
+  acme:
+    build:
+      context: ./acme/
+    image: acme:${APP_VERSION:-1.0}
+    container_name: acme
+    pull_policy: never
+    stop_grace_period: 10s
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
+      PRODUCTION_FLAG: ${PRODUCTION_FLAG:-false}
+      INFOMANIAK_API_TOKEN: ${INFOMANIAK_API_TOKEN:-}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      ACME_STAGING: ${ACME_STAGING:-false}
+      VAULT_ADDR: http://vault:8200
+      VAULT_ROLE_ID: ${ACME_VAULT_ROLE_ID:-}
+      VAULT_SECRET_ID: ${ACME_VAULT_SECRET_ID:-}
+      USE_VAULT: ${USE_VAULT:-true}
+    volumes:
+      - nginx_ssl:/etc/nginx/ssl
+      - acme_data:/root/.acme.sh
+    networks:
+      - acme-net
+      - vault-net
+    depends_on:
+      vault:
+        condition: service_healthy
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                              BACKEND SERVICE                               #
+  #----------------------------------------------------------------------------#
+  # NestJS backend API application
+  backend:
+    # Build context is repo root so Dockerfile can copy
+    # src/backend/package*.json.
+    # Non-build files (.git, .env, etc.) are excluded via root .dockerignore.
+    build:
+      context: ../
+      dockerfile: ./docker/backend/dockerfile
+      target: production
+    # Tag built image (uses APP_VERSION from .env or '1.0')
+    image: backend:${APP_VERSION:-1.0}
+    # Fixed container name
+    container_name: backend
+    # Always use locally built image
+    pull_policy: never
+    # Graceful shutdown timeout
+    stop_grace_period: 10s
+    # Enviroment variables
+    environment:
+      VAULT_ADDR: http://vault:8200
+      BACKEND_VAULT_ROLE_ID: ${BACKEND_VAULT_ROLE_ID:-}
+      BACKEND_VAULT_SECRET_ID: ${BACKEND_VAULT_SECRET_ID:-}
+      PRODUCTION_FLAG: ${PRODUCTION_FLAG:-false}
+      DB_SEED_ENV: ${DB_SEED_ENV:-}
+      DB_SEED_RESET: ${DB_SEED_RESET:-false}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_USERNAME: ${SEED_ADMIN_USERNAME:-}
+      LIBRETRANSLATE_URL: ${LIBRETRANSLATE_URL}
+      UPLOADS_DIR: ${UPLOADS_DIR}
+      PORT: ${PORT:-3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLI_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLI_SECRET_KEY}
+    # Persistent volume for uploaded recipe media and user avatars
+    volumes:
+      - uploads_data:${UPLOADS_DIR:-/usr/src/app/uploads}
+    # Connect to custom bridge network
+    networks:
+      - back-net
+      - db-net
+      - vault-net #reaches vault
+    # Start backend only after database, libretranslate, and vault are ready and healthy
+    depends_on:
+      database:
+        condition: service_healthy
+      libretranslate:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+    # Auto-restart on crash or reboot unless manually stopped
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                              FRONTEND SERVICE                              #
+  #----------------------------------------------------------------------------#
+  # Vite + React frontend web application
+  frontend:
+    # Build context is repo root so Dockerfile can copy
+    # src/frontend/package*.json.
+    # Non-build files (.git, .env, etc.) are excluded via root .dockerignore.
+    build:
+      context: ../
+      dockerfile: ./docker/frontend/dockerfile
+      target: production
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLI_ID:-}
+    # Tag built image (uses APP_VERSION from .env or '1.0')
+    image: frontend:${APP_VERSION:-1.0}
+    # Fixed container name
+    container_name: frontend
+    # Always use locally built image
+    pull_policy: never
+    # Graceful shutdown timeout
+    stop_grace_period: 10s
+    # Runtime configuration
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
+    # Connect to custom bridge network
+    networks:
+      - front-net
+    # Start frontend only after backend API is completely ready and healthy
+    depends_on:
+      backend:
+        condition: service_healthy
+    # Auto-restart on crash or reboot unless manually stopped
+    restart: unless-stopped
+
+  #----------------------------------------------------------------------------#
+  #                               NGINX SERVICE                                #
+  #----------------------------------------------------------------------------#
+  # Nginx reverse proxy and TLS termination gateway
+  nginx:
+    # Build image from local Dockerfile in docker/nginx/
+    build:
+      context: ./nginx/
+    # Tag built image (uses APP_VERSION from .env or '1.0')
+    image: nginx:${APP_VERSION:-1.0}
+    # Fixed container name
+    container_name: nginx
+    # Always use locally built image
+    pull_policy: never
+    # Graceful shutdown timeout
+    stop_grace_period: 10s
+    # Non-sensitive environment variable default
+    environment:
+      MODSEC_RULE_ENGINE: "On"
+      BLOCKING_PARANOIA: ${WAF_PARANOIA:-1}
+      ANOMALY_INBOUND: ${WAF_ANOMALY_INBOUND:-50}
+    # Expose HTTPS to host (HOST_PORT:CONTAINER_PORT)
+    ports:
+      - "8443:8443"
+      - "8080:8080"
+    # Connect to custom bridge network
+    volumes:
+      - nginx_ssl:/etc/nginx/conf:ro
+    depends_on:
+      frontend:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      acme:
+        condition: service_healthy
+    networks:
+      - front-net
+      - back-net
+      - acme-net
+    # Auto-restart on crash or reboot unless manually stopped
+    restart: unless-stopped
+
+#------------------------------------------------------------------------------#
+#                                  NETWORKS                                    #
+#------------------------------------------------------------------------------#
+networks:
+  front-net:
+  back-net:
+  db-net:
+    internal: true
+  # una rete internal non ha accesso al mondo esterno.
+  # Il database parla solo con chi è sulla sua rete, cioè il backend.
+  acme-net:
+  # Rete dedicata al container acme: deve uscire su internet per contattare
+  # Let's Encrypt e Infomaniak, e condivide il volume del certificato con nginx.
+  vault-net:
+
+#------------------------------------------------------------------------------#
+#                                  VOLUMES                                     #
+#------------------------------------------------------------------------------#
+volumes:
+  # Persistent volume for PostgreSQL database
+  db_data:
+  # Persistent volume for Nginx TLS certificates
+  nginx_ssl:
+  # Persistent volume for acme.sh account data and certificate configs
+  acme_data:
+  # Persistent volume for secrets
+  vault_data:
+  # Persistent volume for backend uploaded media (recipes and avatars)
+  uploads_data:

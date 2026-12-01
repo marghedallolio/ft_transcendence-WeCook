@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@font-face {
+	font-family: 'Playfair Display';
+	src: url('./assets/Playfair-ExtraBoldItalic.ttf') format('truetype');
+	font-weight: 800;
+	font-style: italic;
+	font-display: swap;
+}
+
+:root {
+	--wc-bg: #1c1a17;
+	--wc-surface: #262119;
+	--wc-surface-raised: #322b20;
+	--wc-border: #4a4033;
+	--wc-text: #f2ece0;
+	--wc-text-muted: #b3a894;
+	--wc-basil: #7a9a56;
+	--wc-basil-dark: #5f7a41;
+	--wc-saffron: #e2a33d;
+	--wc-paprika: #c1543a;
+}
+
+html,
+body,
+#root {
+	height: 100%;
+}
+
+body {
+	background: var(--wc-bg);
+	color: var(--wc-text);
+	font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+	/* le parole lunghissime vanno a capo invece di uscire dai riquadri */
+	overflow-wrap: anywhere;
+}
+
+/* le etichette dei pulsanti restano intere: "Cerca" non deve diventare "Cer-ca" */
+button {
+	overflow-wrap: normal;
+}
+
+.font-display {
+	font-family: 'Playfair Display', Georgia, serif;
+	font-style: italic;
+	font-weight: 800;
+}
+/* scheletri di caricamento: compaiono solo se il caricamento dura più di 250 ms,
+   poi pulsano. Evita il "lampo" grigio a ogni cambio pagina quando l'API è veloce. */
+@keyframes wc-skeleton-appear {
+	from {
+		visibility: hidden;
+	}
+	to {
+		visibility: visible;
+	}
+}
+
+@keyframes wc-skeleton-pulse {
+	50% {
+		opacity: 0.5;
+	}
+}
+
+.wc-skeleton {
+	animation:
+		wc-skeleton-appear 0s linear 250ms both,
+		wc-skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 250ms infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.wc-skeleton {
+		animation: wc-skeleton-appear 0s linear 250ms both;
+	}
+}
+
+/* Tab bars: on phones one row that scrolls sideways instead of wrapping onto ragged lines */
+.tab-row {
+	overflow-x: auto;
+	scrollbar-width: none;
+	-webkit-overflow-scrolling: touch;
+}
+.tab-row::-webkit-scrollbar {
+	display: none;
+}
+.tab-row > * {
+	flex-shrink: 0;
+	white-space: nowrap;
+}

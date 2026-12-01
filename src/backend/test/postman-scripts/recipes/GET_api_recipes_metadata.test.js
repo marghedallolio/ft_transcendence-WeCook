@@ -1,0 +1,12 @@
+pm.test("Status code is 200", function () {
+  pm.response.to.have.status(200);
+});
+
+pm.test("Response adheres to CatalogMetadataResponseDto schema", function () {
+  const jsonData = pm.response.json();
+  pm.expect(jsonData).to.be.an("object");
+  pm.expect(jsonData).to.have.property("courses").that.is.an("array");
+  pm.expect(jsonData).to.have.property("difficulties").that.is.an("array");
+  pm.expect(jsonData).to.have.property("units").that.is.an("array");
+  pm.expect(jsonData).to.have.property("categories").that.is.an("array");
+});
