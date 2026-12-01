@@ -1,0 +1,43 @@
+{
+  "version": "0.1",
+  "project": {
+    "name": "WeCook",
+    "baseUrl": "https://app.we-cook.it:8443/api"
+  },
+  "default": {
+    "workspace": "ft_transcendence",
+    "collection": "wecook-api",
+    "environment": "wecook-development",
+    "spec": "wecook-api-spec"
+  },
+  "workspaces": {
+    "ft_transcendence": {
+      "id": "98e69e5b-75fc-4599-a4fe-a75257401976",
+      "name": "ft_transcendence",
+      "type": "team"
+    }
+  },
+  "specs": {
+    "wecook-api-spec": {
+      "id": "985a2bd8-1fd5-47c4-8630-b84b310ed91c",
+      "name": "WeCook API",
+      "type": "OPENAPI:3.0"
+    }
+  },
+  "collections": {
+    "wecook-api": {
+      "id": "6cea2a4e-1dde-4ec2-9aa1-e861f9fee048",
+      "uid": "55074297-6cea2a4e-1dde-4ec2-9aa1-e861f9fee048",
+      "name": "WeCook API",
+      "workspace": "ft_transcendence"
+    }
+  },
+  "environments": {
+    "wecook-development": {
+      "id": "23f04ddb-80a7-4ea2-bc68-77e88bb3a835",
+      "uid": "55074297-23f04ddb-80a7-4ea2-bc68-77e88bb3a835",
+      "name": "WeCook Development",
+      "workspace": "ft_transcendence"
+    }
+  }
+}
